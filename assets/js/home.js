@@ -48,7 +48,8 @@
     activeServer: "videasy",
     playerIdleTimer: null,
     currentPlayback: null,
-    currentCategory: 'all'
+    currentCategory: 'all',
+    railResizeBound: false
   };
 
   // Genre configuration
@@ -117,27 +118,25 @@
     renderSkeletonRows();
 
     try {
-      const rows = await fetchAllRows();
-      state.rowsData = rows;
-      renderRows(rows);
-      void refreshWatchLaterArtwork();
-
-      const heroRow = rows.find(r => 
-        r.items?.length > 0 && 
-        r.key !== 'watch_later' && 
-        r.key !== 'continue_watching'
-      ) || rows.find(r => r.items?.length > 0);
-
-      if (heroRow) {
-        state.heroItems = heroRow.items.slice(0, 10);
-        setFeatured(state.heroItems[0]);
-        startHeroRotation();
+      const hasAny = await fetchAndRenderRowsProgressive();
+      if (!hasAny) {
+        throw new Error("No rows loaded");
+      }
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(() => void refreshWatchLaterArtwork(), { timeout: 3000 });
+      } else {
+        setTimeout(() => void refreshWatchLaterArtwork(), 1500);
       }
     } catch (err) {
       console.error(err);
-      showToast("Failed to load content.");
-      els.heroTitle.textContent = "Error loading content";
-      els.heroOverview.textContent = "Please check your connection and try again.";
+      const isFileProtocol = window.location.protocol === 'file:';
+      showToast(isFileProtocol ? "Open via http://localhost/STREAMMOVIES/ (XAMPP)." : "Failed to load content.");
+      els.heroTag.textContent = isFileProtocol ? "Local File Mode" : "";
+      els.heroMeta.textContent = "";
+      els.heroTitle.textContent = isFileProtocol ? "Start XAMPP Apache" : "Error loading content";
+      els.heroOverview.textContent = isFileProtocol
+        ? "This site cannot load movies over file://. Open http://localhost/STREAMMOVIES/ in your browser."
+        : "Please check your connection and try again.";
     }
   }
 
@@ -148,115 +147,171 @@
     els.heroMeta.innerHTML = `<div class="skeleton skeleton-text" style="height: 1em; width: 150px;"></div>`;
   }
 
+  function createSkeletonSection(rowKey, tileStyle) {
+    const section = document.createElement("section");
+    section.className = "row row-skeleton";
+    section.dataset.rowKey = rowKey;
+    
+    const header = document.createElement("div");
+    header.className = "row-header";
+    header.innerHTML = `<h2 class="row-title"><div class="skeleton skeleton-text" style="width: 200px; margin: 0;"></div></h2>`;
+    section.appendChild(header);
+
+    const railWrap = document.createElement("div");
+    railWrap.className = "rail-container";
+    
+    const rail = document.createElement("div");
+    rail.className = "card-rail";
+    
+    const numCards = 8;
+    for (let i = 0; i < numCards; i++) {
+      const card = document.createElement("div");
+      card.className = `skeleton-card ${tileStyle === 'landscape' ? 'card-landscape' : 'card-poster'}`;
+      rail.appendChild(card);
+    }
+    
+    railWrap.appendChild(rail);
+    section.appendChild(railWrap);
+    return section;
+  }
+
   function renderSkeletonRows() {
     const currentRows = getHomeRows(state.currentCategory);
     els.rows.innerHTML = "";
     
-    currentRows.forEach((row, idx) => {
-      const section = document.createElement("section");
-      section.className = "row";
-      
-      const header = document.createElement("div");
-      header.className = "row-header";
-      header.innerHTML = `<h2 class="row-title"><div class="skeleton skeleton-text" style="width: 200px; margin: 0;"></div></h2>`;
-      section.appendChild(header);
-
-      const railWrap = document.createElement("div");
-      railWrap.className = "rail-container";
-      
-      const rail = document.createElement("div");
-      rail.className = "card-rail";
-      
-      const numCards = 8;
-      for (let i = 0; i < numCards; i++) {
-        const card = document.createElement("div");
-        card.className = `skeleton-card ${row.tileStyle === 'landscape' ? 'card-landscape' : 'card-poster'}`;
-        rail.appendChild(card);
-      }
-      
-      railWrap.appendChild(rail);
-      section.appendChild(railWrap);
-      els.rows.appendChild(section);
+    currentRows.forEach((row) => {
+      els.rows.appendChild(createSkeletonSection(row.key, row.tileStyle));
     });
   }
 
-  async function fetchAllRows() {
-    const rows = [];
+  async function fetchAndRenderRowsProgressive() {
+    const currentRows = getHomeRows(state.currentCategory);
+    const resolvedRows = new Map();
+    let heroSet = false;
+    let successCount = 0;
 
-    // Fetch genre options for genre dropdown
-    let genreOptions = [];
-    try {
-      const genreData = await TMDB.getMovieGenres();
-      genreOptions = normalizeGenreOptions(genreData.genres || []);
-    } catch (err) {
-      console.error('Failed to fetch genres:', err);
-    }
+    // Bind window resize listener once for all rails
+    initRailResizeListener();
 
-    // Fetch rows sequentially to avoid overwhelming the API
-    const results = [];
-    
+    // Render Watch Later synchronously from localStorage (0ms)
     if (state.currentCategory === 'all') {
-      const continueRow = await loadContinueRow();
-      if (continueRow) results.push(continueRow);
-
-      // Inject Watch Later row if present
       try {
         const watchLaterItems = JSON.parse(localStorage.getItem('watchLater')) || [];
         if (watchLaterItems.length > 0) {
-          results.push({
+          const wlRow = {
             key: 'watch_later',
             title: 'Watch Later',
             tileStyle: 'landscape',
             items: watchLaterItems.slice(0, 14),
             dropdownType: null
-          });
+          };
+          resolvedRows.set('watch_later', wlRow);
+          const section = buildRow(wlRow, 99);
+          els.rows.prepend(section);
+          bindRail(section.querySelector('.card-rail'));
+          successCount++;
         }
-      } catch(e) {}
+      } catch (e) {}
     }
 
-    const currentRows = getHomeRows(state.currentCategory);
-    for (const rowConfig of currentRows) {
-      try {
-        const data = await rowConfig.fetchFn();
-        const items = pickMediaItems(data.results || [], rowConfig.fallbackType, rowConfig.limit, rowConfig.allowMixed);
+    const tasks = [];
 
-        // Add rank for top10
-        if (rowConfig.key === 'top10') {
-          items.forEach((item, index) => {
-            item.rank = index + 1;
-          });
-        }
+    // Fetch Continue Watching in parallel (not blocking the movie rows!)
+    if (state.currentCategory === 'all') {
+      tasks.push(
+        loadContinueRow().then(continueRow => {
+          if (!continueRow?.items?.length) return;
+          resolvedRows.set('continue_watching', continueRow);
+          const existing = els.rows.querySelector('[data-row-key="continue_watching"]');
+          const section = buildRow(continueRow, 0);
+          if (existing) existing.replaceWith(section);
+          else els.rows.prepend(section);
+          bindRail(section.querySelector('.card-rail'));
+          successCount++;
+        }).catch(() => {})
+      );
+    }
 
-        // Flag anime items
-        if (rowConfig.isAnime) {
-          items.forEach(item => {
-            item.isAnime = true;
-          });
-        }
+    // Fetch ALL catalog rows concurrently and mount each the moment it arrives
+    currentRows.forEach((rowConfig, idx) => {
+      const slot = els.rows.querySelector(`[data-row-key="${rowConfig.key}"]`);
+      const task = rowConfig.fetchFn()
+        .then(data => {
+          const items = pickMediaItems(data.results || [], rowConfig.fallbackType, rowConfig.limit, rowConfig.allowMixed);
+          if (!items.length) {
+            slot?.remove();
+            return;
+          }
 
-        const rowData = {
-          key: rowConfig.key,
-          title: rowConfig.title,
-          tileStyle: rowConfig.tileStyle,
-          items: items,
-          dropdownType: rowConfig.dropdownType || null
-        };
+          if (rowConfig.key === 'top10') {
+            items.forEach((item, index) => {
+              item.rank = index + 1;
+            });
+          }
 
-        if (rowConfig.dropdownType === 'genre') {
-          rowData.dropdownOptions = genreOptions;
-          rowData.activeDropdownId = GENRE_CONFIG.defaultGenreId;
-        } else if (rowConfig.dropdownType === 'provider') {
-          rowData.dropdownOptions = PROVIDER_CONFIG.options;
-          rowData.activeDropdownId = PROVIDER_CONFIG.defaultId;
-        }
+          if (rowConfig.isAnime) {
+            items.forEach(item => {
+              item.isAnime = true;
+            });
+          }
 
-        results.push(rowData);
-      } catch (err) {
-        console.error(`Failed to fetch row ${rowConfig.key}:`, err);
+          const rowData = {
+            key: rowConfig.key,
+            title: rowConfig.title,
+            tileStyle: rowConfig.tileStyle,
+            items,
+            dropdownType: rowConfig.dropdownType || null
+          };
+
+          if (rowConfig.dropdownType === 'provider') {
+            rowData.dropdownOptions = PROVIDER_CONFIG.options;
+            rowData.activeDropdownId = PROVIDER_CONFIG.defaultId;
+          }
+
+          resolvedRows.set(rowConfig.key, rowData);
+          const section = buildRow(rowData, idx + 1);
+          if (slot && slot.isConnected) slot.replaceWith(section);
+          else els.rows.appendChild(section);
+          bindRail(section.querySelector('.card-rail'));
+          successCount++;
+
+          // Set hero as soon as the primary row (idx === 0) or first available row arrives
+          if (!heroSet && (idx === 0 || rowConfig.key === 'trending_today' || rowConfig.key === 'trending_anime')) {
+            heroSet = true;
+            state.heroItems = items.slice(0, 10);
+            setFeatured(state.heroItems[0]);
+            startHeroRotation();
+          }
+        })
+        .catch(err => {
+          console.error(`Failed to fetch row ${rowConfig.key}:`, err);
+          slot?.remove();
+        });
+      tasks.push(task);
+    });
+
+    await Promise.allSettled(tasks);
+
+    // Keep state.rowsData in canonical display order
+    const ordered = [];
+    if (resolvedRows.has('continue_watching')) ordered.push(resolvedRows.get('continue_watching'));
+    if (resolvedRows.has('watch_later')) ordered.push(resolvedRows.get('watch_later'));
+    currentRows.forEach(r => {
+      if (resolvedRows.has(r.key)) ordered.push(resolvedRows.get(r.key));
+    });
+    state.rowsData = ordered;
+
+    if (!heroSet) {
+      const heroRow = ordered.find(r => r.items?.length > 0 && r.key !== 'watch_later' && r.key !== 'continue_watching')
+        || ordered.find(r => r.items?.length > 0);
+      if (heroRow) {
+        state.heroItems = heroRow.items.slice(0, 10);
+        setFeatured(state.heroItems[0]);
+        startHeroRotation();
       }
     }
 
-    return results;
+    return successCount > 0;
   }
 
   function normalizeGenreOptions(genres) {
@@ -380,9 +435,13 @@
          const card = removeBtn.closest('.continue-card');
          if (card) {
             const rail = card.closest('.card-rail');
+            const nextCard = card.nextElementSibling?.querySelector('.card')
+              || card.previousElementSibling?.querySelector('.card')
+              || rail?.closest('.row')?.nextElementSibling?.querySelector('.card');
             card.remove();
             if (!rail.children.length) rail.closest('.row').remove();
             else updateArrows(rail);
+            if (nextCard && nextCard.isConnected) nextCard.focus({ preventScroll: false });
          }
       }
       return;
@@ -531,8 +590,10 @@
 
   function startHeroRotation() {
     if (state.heroTimer) clearInterval(state.heroTimer);
+    if (state.heroItems.length <= 1) return;
     state.heroTimer = setInterval(() => {
-      if (state.searchOpen) return;
+      if (state.searchOpen || document.hidden || window.scrollY > 500) return;
+      if (els.hero && els.hero.contains(document.activeElement)) return;
       state.heroIdx = (state.heroIdx + 1) % state.heroItems.length;
       setFeatured(state.heroItems[state.heroIdx]);
     }, 8000);
@@ -540,15 +601,13 @@
 
   // ─── Rows ───
   async function loadContinueRow() {
-    const items = [];
-    for (const entry of WatchHistory.getContinueWatching().slice(0, 12)) {
-      try {
-        const detail = entry.type === 'tv' ? await TMDB.getTVDetails(entry.id) : await TMDB.getMovieDetails(entry.id);
-        if (detail) items.push({ ...detail, mediaType: entry.type, isAnime: entry.isAnime, progressData: entry });
-      } catch {
-        // A catalog lookup failure should leave the saved history available.
-      }
-    }
+    const entries = WatchHistory.getContinueWatching().slice(0, 12);
+    if (!entries.length) return null;
+    const settled = await Promise.allSettled(
+      entries.map(entry => (entry.type === 'tv' ? TMDB.getTVDetails(entry.id) : TMDB.getMovieDetails(entry.id))
+        .then(detail => detail ? { ...detail, mediaType: entry.type, isAnime: entry.isAnime, progressData: entry } : null))
+    );
+    const items = settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
     return items.length ? { key: 'continue_watching', title: 'Continue Watching', tileStyle: 'landscape', items } : null;
   }
 
@@ -653,20 +712,9 @@
         viewAll.className = "view-all-link";
         viewAll.style.cssText = "margin-left: 12px; font-size: 0.9rem; color: #e50914; text-decoration: none; font-weight: 500;";
         viewAll.textContent = "View All →";
-        viewAll.href = `javascript:void(0)`;
+        const defaultParam = row.dropdownType === 'provider' ? 'provider' : 'genre';
+        viewAll.href = `browse.html?type=movie&${defaultParam}=${row.activeDropdownId}`;
         
-        // Link to the browse page with current active ID
-        viewAll.addEventListener("click", () => {
-             const activeTab = section.querySelector(".row-tab.active")?.dataset.tab || "movie";
-             const activeId = window.TMDB_STATE?.activeGenres?.[rowKey] || row.activeDropdownId;
-             if (row.dropdownType === 'provider') {
-                  window.location.href = `browse.html?type=${activeTab}&provider=${activeId}`;
-             } else {
-                  window.location.href = `browse.html?type=${activeTab}&genre=${activeId}`;
-             }
-        });
-        
-        // Store window state globally so we can access it from the click handler
         if (!window.TMDB_STATE) window.TMDB_STATE = { activeGenres: {} };
         viewAll.id = `view-all-${rowKey}`;
         titleGroup.appendChild(viewAll);
@@ -705,64 +753,14 @@
     rail.className = "card-rail";
     rail.dataset.tileStyle = tileStyle;
 
+    const isFirstRow = idx <= 1;
     row.items.forEach((item, i) => {
-      rail.appendChild(buildCard(item, tileStyle, rowKey, i));
+      rail.appendChild(buildCard(item, tileStyle, rowKey, i, isFirstRow && i < 6));
     });
 
     // Add View More Card
     if (rowKey !== "continue_watching" && rowKey !== "watch_later") {
-      const viewMoreCard = document.createElement("button");
-      viewMoreCard.className = `card ${tileStyle === "landscape" ? "card-landscape" : "card-poster"} view-more-card`;
-      viewMoreCard.type = "button";
-      
-      // Add hover effect style inline
-      viewMoreCard.onmouseenter = () => {
-          const svg = viewMoreCard.querySelector('svg');
-          if(svg) { svg.style.transform = 'scale(1.1)'; svg.style.color = '#fff'; }
-      };
-      viewMoreCard.onmouseleave = () => {
-          const svg = viewMoreCard.querySelector('svg');
-          if(svg) { svg.style.transform = 'scale(1)'; svg.style.color = '#e50914'; }
-      };
-
-      viewMoreCard.innerHTML = `
-        <div class="card-img-wrap" style="display:flex; flex-direction:column; align-items:center; justify-content:center; background: transparent !important; border: none; box-shadow: none;">
-          <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: #e50914; margin-bottom: 12px; transition: all 0.2s;">
-             <circle cx="12" cy="12" r="10"></circle>
-             <polyline points="12 16 16 12 12 8"></polyline>
-             <line x1="8" y1="12" x2="16" y2="12"></line>
-          </svg>
-          <span style="font-weight: 600; font-size: 0.95rem; color: #fff;">View All</span>
-        </div>
-      `;
-
-      viewMoreCard.addEventListener("click", () => {
-          let activeTab = section.querySelector(".row-tab.active")?.dataset.tab || "movie";
-          if (rowKey === "trending_anime" || rowKey === "top_anime_tv" || rowKey === "top_anime_movies") {
-              activeTab = "anime";
-          }
-          
-          let url = `browse.html?type=${activeTab}`;
-          
-          if (rowKey === "action") url += "&genre=28";
-          if (rowKey === "comedy") url += "&genre=35";
-          if (rowKey === "scifi") url += "&genre=878";
-          
-          // Add trending sort parameter
-          if (rowKey === "trending_today" || rowKey === "top10") {
-              url += "&sort=trending";
-              if (rowKey === "top10") url += "&time=day";
-          }
-          
-          if (row.dropdownType === 'provider') {
-               const activeId = window.TMDB_STATE?.activeGenres?.[rowKey] || row.activeDropdownId;
-               url += "&provider=" + activeId;
-          }
-
-          window.location.href = url;
-      });
-
-      rail.appendChild(viewMoreCard);
+      rail.appendChild(buildViewMoreCard(section, rowKey, tileStyle, row.dropdownType, row.activeDropdownId));
     }
 
     railWrap.appendChild(rail);
@@ -771,7 +769,52 @@
     return section;
   }
 
-  function buildCard(item, tileStyle, rowKey, index) {
+  function buildViewMoreCard(section, rowKey, tileStyle, dropdownType, activeDropdownId) {
+    const viewMoreCard = document.createElement("button");
+    viewMoreCard.className = `card ${tileStyle === "landscape" ? "card-landscape" : "card-poster"} view-more-card`;
+    viewMoreCard.type = "button";
+    viewMoreCard.innerHTML = `
+      <div class="card-img-wrap" style="display:flex; flex-direction:column; align-items:center; justify-content:center; background: transparent !important; border: none; box-shadow: none;">
+        <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: #e50914; margin-bottom: 12px; transition: all 0.2s;">
+           <circle cx="12" cy="12" r="10"></circle>
+           <polyline points="12 16 16 12 12 8"></polyline>
+           <line x1="8" y1="12" x2="16" y2="12"></line>
+        </svg>
+        <span style="font-weight: 600; font-size: 0.95rem; color: #fff;">View All</span>
+      </div>
+    `;
+
+    viewMoreCard.addEventListener("click", () => {
+      let activeTab = section.querySelector(".row-tab.active")?.dataset.tab || "movie";
+      if (rowKey === "trending_anime" || rowKey === "top_anime_tv" || rowKey === "top_anime_movies") {
+        activeTab = "anime";
+      }
+      let url = `browse.html?type=${activeTab}`;
+      if (rowKey === "action") url += "&genre=28";
+      if (rowKey === "comedy") url += "&genre=35";
+      if (rowKey === "scifi") url += "&genre=878";
+      if (rowKey === "trending_today" || rowKey === "top10") {
+        url += "&sort=trending";
+        if (rowKey === "top10") url += "&time=day";
+      }
+      if (dropdownType === 'provider') {
+        const activeId = window.TMDB_STATE?.activeGenres?.[rowKey] || activeDropdownId || PROVIDER_CONFIG.defaultId;
+        url += "&provider=" + activeId;
+      }
+      window.location.href = url;
+    });
+
+    return viewMoreCard;
+  }
+
+  function updateViewAllLink(section, rowKey, dropdownType, activeTab, activeId) {
+    const link = section.querySelector(`#view-all-${rowKey}`);
+    if (!link) return;
+    const param = dropdownType === 'provider' ? 'provider' : 'genre';
+    link.href = `browse.html?type=${encodeURIComponent(activeTab)}&${param}=${encodeURIComponent(activeId)}`;
+  }
+
+  function buildCard(item, tileStyle, rowKey, index, eager = false) {
     const title = item.title || item.name || "Untitled";
     const type = item.mediaType || item.media_type || (['movie', 'tv'].includes(item.type) ? item.type : inferType(item));
     const isLandscape = tileStyle === "landscape";
@@ -783,6 +826,8 @@
     const artworkAttrs = img ? window.SiteImages.attrs(img, isLandscape ? 'w1280' : 'w500', alternate) : '';
     const isTop10 = rowKey === "top10" && item.rank > 0;
     const isAnime = item.isAnime === true;
+    const loadingAttr = eager ? 'eager' : 'lazy';
+    const priorityAttr = eager && index < 3 ? 'fetchpriority="high"' : '';
 
     const year = (item.release_date || item.first_air_date || "").slice(0, 4);
     const rating = Number(item.vote_average || 0).toFixed(1);
@@ -818,7 +863,7 @@
 
     card.innerHTML = `
       <div class="card-img-wrap">
-        <img ${artworkAttrs} class="card-image" src="${src}" alt="${esc(title)}" loading="lazy" decoding="async" ${progress ? "data-glisse-backdrop" : ""} />
+        <img ${artworkAttrs} class="card-image" src="${src}" alt="${esc(title)}" loading="${loadingAttr}" ${priorityAttr} decoding="async" ${progress ? "data-glisse-backdrop" : ""} />
         ${progress ? `<span class="continue-status liquid-glass-bar" data-glisse-surface>${status}</span>` : ""}
         ${isTop10 ? `<span class="card-rank">${item.rank}</span>` : ""}
         ${progressHtml}
@@ -865,8 +910,8 @@
     wrap.dataset.rowKey = rowKey;
 
     wrap.innerHTML = `
-      <button class="row-tab ${isMovie ? "active" : ""}" data-tab="movie">Movies</button>
-      <button class="row-tab ${!isMovie ? "active" : ""}" data-tab="tv">Series</button>
+      <button type="button" class="row-tab ${isMovie ? "active" : ""}" data-tab="movie" aria-pressed="${isMovie}">Movies</button>
+      <button type="button" class="row-tab ${!isMovie ? "active" : ""}" data-tab="tv" aria-pressed="${!isMovie}">Series</button>
     `;
     return wrap;
   }
@@ -883,8 +928,12 @@
     if (targetTab === currentTab) return;
 
     // Update active state
-    $$(".row-tab", tabsWrap).forEach(t => t.classList.remove("active"));
+    $$(".row-tab", tabsWrap).forEach(t => {
+      t.classList.remove("active");
+      t.setAttribute("aria-pressed", "false");
+    });
     tab.classList.add("active");
+    tab.setAttribute("aria-pressed", "true");
 
     const railId = row.dataset.railId;
     const rail = $(`#${railId}`);
@@ -912,7 +961,7 @@
         // Fetch based on row type
         let data;
         if (rowKey === "top10") {
-          data = await TMDB.getTrending('all', 'week');
+          data = await TMDB.getTrending(targetTab, 'day');
         } else if (rowKey === "trending_today") {
           data = targetTab === "tv"
             ? await TMDB.getTrending('tv', 'week')
@@ -940,14 +989,26 @@
             ? await TMDB.getTrending('tv', 'week')
             : await TMDB.getTrending('movie', 'week');
         }
-        items = pickMediaItems(data.results || [], targetTab, 14, rowKey === "top10");
+        items = pickMediaItems(data.results || [], targetTab, rowKey === "top10" ? 10 : 14, false);
+        if (rowKey === "top10") {
+          items.forEach((item, index) => { item.rank = index + 1; });
+        }
       }
 
-      rail.innerHTML = "";
+      if (rowKey === "provider_dropdown") {
+        const providerId = state.activeGenres[rowKey] || PROVIDER_CONFIG.defaultId;
+        updateViewAllLink(row, rowKey, 'provider', targetTab, providerId);
+      }
+
+      const frag = document.createDocumentFragment();
       items.forEach((item, i) => {
         if (!item.mediaType) item.mediaType = targetTab;
-        rail.appendChild(buildCard(item, tileStyle, rowKey, i));
+        frag.appendChild(buildCard(item, tileStyle, rowKey, i));
       });
+      if (rowKey !== "continue_watching" && rowKey !== "watch_later") {
+        frag.appendChild(buildViewMoreCard(row, rowKey, tileStyle, rowKey === "provider_dropdown" ? "provider" : null, state.activeGenres[rowKey]));
+      }
+      rail.replaceChildren(frag);
       rail.scrollLeft = 0;
       updateArrows(rail);
     } catch (err) {
@@ -980,11 +1041,11 @@
 
     return `
       <div class="genre-picker" data-genre-picker>
-        <button class="genre-toggle" type="button" data-genre-toggle>
+        <button class="genre-toggle" type="button" data-genre-toggle aria-haspopup="listbox" aria-expanded="false">
           <span class="genre-label">${esc(isProvider ? 'Only on ' + activeName : activeName)}</span>
-          <svg class="genre-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          <svg class="genre-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
         </button>
-        <div class="genre-menu${isProvider ? ' genre-menu--provider' : ''} hidden" data-genre-menu>${menuItems}</div>
+        <div class="genre-menu${isProvider ? ' genre-menu--provider' : ''} hidden" data-genre-menu role="listbox">${menuItems}</div>
       </div>
     `;
   }
@@ -1001,22 +1062,34 @@
     if (isOpening) {
       menu.classList.remove("hidden");
       picker.classList.add("open");
+      toggle.setAttribute("aria-expanded", "true");
+      const activeOpt = menu.querySelector(".genre-option.active") || menu.querySelector(".genre-option");
+      if (activeOpt) activeOpt.focus({ preventScroll: false });
 
-      // Close on outside click
+      // Close on outside click or Escape
       const close = (e) => {
-        if (!picker.contains(e.target)) {
-          menu.classList.add("hidden");
-          picker.classList.remove("open");
-          document.removeEventListener("click", close);
-        }
+        if (e.type === "keydown" && e.key !== "Escape") return;
+        if (e.type === "click" && picker.contains(e.target)) return;
+        menu.classList.add("hidden");
+        picker.classList.remove("open");
+        toggle.setAttribute("aria-expanded", "false");
+        document.removeEventListener("click", close);
+        document.removeEventListener("keydown", close);
+        if (e.type === "keydown") toggle.focus({ preventScroll: true });
       };
-      setTimeout(() => document.addEventListener("click", close), 0);
+      setTimeout(() => {
+        document.addEventListener("click", close);
+        document.addEventListener("keydown", close);
+      }, 0);
     }
   }
 
   function closeAllGenreMenus() {
     $$("[data-genre-menu]").forEach(m => m.classList.add("hidden"));
-    $$("[data-genre-picker]").forEach(p => p.classList.remove("open"));
+    $$("[data-genre-picker]").forEach(p => {
+      p.classList.remove("open");
+      p.querySelector("[data-genre-toggle]")?.setAttribute("aria-expanded", "false");
+    });
   }
 
   async function selectGenre(option) {
@@ -1050,7 +1123,9 @@
         }
     if (!window.TMDB_STATE) window.TMDB_STATE = { activeGenres: {} };
     window.TMDB_STATE.activeGenres[rowKey] = dropdownId;
+    updateViewAllLink(row, rowKey, dropdownType, activeTab, dropdownId);
     closeAllGenreMenus();
+    picker?.querySelector("[data-genre-toggle]")?.focus({ preventScroll: true });
 
     // Fetch
     row.classList.add("row-loading");
@@ -1065,11 +1140,13 @@
       }
       const items = pickMediaItems(data.results || [], activeTab, 14, false);
 
-      rail.innerHTML = "";
+      const frag = document.createDocumentFragment();
       items.forEach((item, i) => {
         if (!item.mediaType) item.mediaType = activeTab;
-        rail.appendChild(buildCard(item, tileStyle, rowKey, i));
+        frag.appendChild(buildCard(item, tileStyle, rowKey, i));
       });
+      frag.appendChild(buildViewMoreCard(row, rowKey, tileStyle, dropdownType, dropdownId));
+      rail.replaceChildren(frag);
       rail.scrollLeft = 0;
       updateArrows(rail);
     } catch (err) {
@@ -1081,7 +1158,21 @@
   }
 
   // ─── Rails ───
+  function initRailResizeListener() {
+    if (state.railResizeBound) return;
+    state.railResizeBound = true;
+    let resizeRaf = null;
+    window.addEventListener("resize", () => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        $$(".card-rail").forEach(r => updateArrows(r));
+      });
+    }, { passive: true });
+  }
+
   function bindRail(rail) {
+    if (!rail || rail.dataset.bound === "1") return;
+    rail.dataset.bound = "1";
     rail.addEventListener("scroll", () => updateArrows(rail), { passive: true });
     enableDrag(rail);
     updateArrows(rail);
@@ -1089,9 +1180,7 @@
 
   function initRails() {
     $$(".card-rail").forEach(bindRail);
-    window.addEventListener("resize", () => {
-      $$(".card-rail").forEach(r => updateArrows(r));
-    }, { passive: true });
+    initRailResizeListener();
   }
 
   function scrollRail(btn) {

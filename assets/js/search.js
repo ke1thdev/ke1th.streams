@@ -55,10 +55,10 @@ document.addEventListener("DOMContentLoaded", () => {
       </div>
       <div style="display:flex; flex-direction:column; gap:8px; padding:0 12px;">
         ${hist.map(q => `
-          <div class="search-recent-item" data-query="${esc(q)}" style="display:flex; align-items:center; gap:12px; padding:12px; background:rgba(255,255,255,0.05); border-radius:8px; cursor:pointer; transition:background 0.2s;">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#888" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <button type="button" class="search-recent-item" data-query="${esc(q)}" style="display:flex; align-items:center; gap:12px; padding:12px; background:rgba(255,255,255,0.05); border-radius:8px; cursor:pointer; transition:background 0.2s;">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#888" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
             <span style="color:#ddd; font-weight:500;">${esc(q)}</span>
-          </div>
+          </button>
         `).join("")}
       </div>
     `;
@@ -90,15 +90,22 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   if (filterToggle && filterMenu) {
+    filterToggle.setAttribute("aria-expanded", "false");
     filterToggle.addEventListener("click", (e) => {
       e.stopPropagation();
       const isVisible = filterMenu.style.display === "flex";
       filterMenu.style.display = isVisible ? "none" : "flex";
+      filterToggle.setAttribute("aria-expanded", String(!isVisible));
       const chev = filterToggle.querySelector("svg");
       if (chev) chev.style.transform = isVisible ? "rotate(0deg)" : "rotate(180deg)";
+      if (!isVisible) {
+        const activeOpt = filterMenu.querySelector(".search-filter-option.active") || filterMenu.querySelector(".search-filter-option");
+        activeOpt?.focus({ preventScroll: true });
+      }
     });
     document.addEventListener("click", () => {
       filterMenu.style.display = "none";
+      filterToggle.setAttribute("aria-expanded", "false");
       const chev = filterToggle.querySelector("svg");
       if (chev) chev.style.transform = "rotate(0deg)";
     });
@@ -111,8 +118,10 @@ document.addEventListener("DOMContentLoaded", () => {
         filterLabel.textContent = btn.textContent;
         searchFilter = btn.dataset.filter || "all";
         filterMenu.style.display = "none";
+        filterToggle.setAttribute("aria-expanded", "false");
         const chev = filterToggle.querySelector("svg");
         if (chev) chev.style.transform = "rotate(0deg)";
+        filterToggle.focus({ preventScroll: true });
         const q = input.value.trim();
         if (q.length >= 2) doSearch(q);
       });
@@ -145,7 +154,11 @@ document.addEventListener("DOMContentLoaded", () => {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       const q = input.value.trim();
-      if (q.length >= 2) saveHistory(q);
+      if (q.length >= 2) {
+        saveHistory(q);
+        clearTimeout(searchDebounce);
+        doSearch(q);
+      }
     }
   });
 
@@ -179,11 +192,16 @@ document.addEventListener("DOMContentLoaded", () => {
       // Close all others
       resultsEl.querySelectorAll(".search-item.expanded").forEach(el => {
         el.classList.remove("expanded");
+        el.querySelector(".search-item-header")?.setAttribute("aria-expanded", "false");
       });
       
       // Toggle current
       if (!isExpanded) {
         card.classList.add("expanded");
+        card.querySelector(".search-item-header")?.setAttribute("aria-expanded", "true");
+        if (document.documentElement.classList.contains("tv-nav-active")) {
+          requestAnimationFrame(() => card.querySelector(".search-play-btn")?.focus({ preventScroll: false }));
+        }
       }
     }
   });
@@ -260,25 +278,25 @@ document.addEventListener("DOMContentLoaded", () => {
 
         return `
           <div class="search-item" data-id="${item.id}" data-type="${item.media_type}" data-title="${esc(title)}">
-            <div class="search-item-header">
-              <img ${artworkAttrs} class="search-item-poster" src="${poster}" alt="${esc(title)}" loading="lazy" />
+            <button type="button" class="search-item-header" aria-expanded="false">
+              <img ${artworkAttrs} class="search-item-poster" src="${poster}" alt="${esc(title)}" loading="lazy" decoding="async" />
               <div class="search-item-info">
                 <div class="search-item-title">${esc(title)}</div>
                 <div class="search-item-meta">${type} | ${year} | <span>★ ${rating}</span></div>
               </div>
-              <div class="search-item-chevron">
+              <div class="search-item-chevron" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </div>
-            </div>
+            </button>
             <div class="search-item-details">
               <div class="search-item-desc">${esc(overview)}</div>
               <div class="search-item-actions">
                 <button type="button" class="search-play-btn">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>
                   Play
                 </button>
                 <button type="button" class="search-more-btn">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
                   More Info
                 </button>
               </div>

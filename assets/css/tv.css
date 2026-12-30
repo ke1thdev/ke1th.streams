@@ -1,0 +1,744 @@
+/*
+ * Responsive, Performance & Android TV Optimization Stylesheet
+ * Loaded after page stylesheets to guarantee crisp focus indicators,
+ * fluid sizing from 320px phones to 4K TVs, and smooth TV GPU performance.
+ */
+
+/* ─── Fluid TV/Desktop/Mobile Scaling Tokens ─── */
+:root {
+  --tv-focus-color: #ffffff;
+  --tv-focus-glow: rgba(229, 9, 20, 0.72);
+  --tv-safe-x: clamp(16px, 4vw, 64px);
+  --tv-safe-y: clamp(12px, 2.5vh, 36px);
+}
+
+/* Smooth scrolling without fighting reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  html,
+  .card-rail {
+    scroll-behavior: auto !important;
+  }
+
+  .skeleton,
+  .skeleton-card {
+    animation: none !important;
+  }
+
+  .card,
+  .recommend-card,
+  .episode-card,
+  .channel-card,
+  .btn,
+  .nav-link {
+    transition: none !important;
+  }
+}
+
+/* ─── Rendering & Paint Containment (Big Android TV FPS win) ─── */
+.row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
+}
+
+.row[data-tile-style="landscape"] {
+  contain-intrinsic-size: auto 260px;
+}
+
+.site-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
+}
+
+.card,
+.channel-card,
+.episode-card,
+.recommend-card,
+.actor-card {
+  contain: layout style;
+}
+
+/* Never clip focus rings on horizontally scrolling rails */
+.card-rail {
+  padding: 22px 10px 26px !important;
+  margin: -22px -10px -26px !important;
+  scroll-padding-inline: 48px;
+}
+
+.row,
+.rail-container {
+  overflow: visible;
+}
+
+.card-poster .card-img-wrap {
+  aspect-ratio: 2 / 3;
+}
+
+.card-landscape .card-img-wrap {
+  aspect-ratio: 16 / 9;
+}
+
+.browse-grid .card-img-wrap {
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+
+/* Make browse grid cards height fit image + info cleanly without squashing */
+.browse-grid .card {
+  aspect-ratio: auto !important;
+  height: auto;
+}
+
+/* ─── Prevent Horizontal Overflow Globally ─── */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+img,
+svg,
+video {
+  max-width: 100%;
+}
+
+/* ─── High-Visibility Focus Styles (D-Pad / Keyboard / TV Remote) ─── */
+:is(
+  a,
+  button,
+  select,
+  input,
+  textarea,
+  [tabindex]
+):focus-visible {
+  outline: 3px solid var(--tv-focus-color);
+  outline-offset: 3px;
+}
+
+/* Cards: lift, highlight & show details overlay on D-pad focus */
+.card:focus-visible,
+html.tv-nav-active .card:focus {
+  outline: none;
+  transform: scale(1.06);
+  z-index: 25;
+}
+
+.card:focus-visible .card-img-wrap,
+html.tv-nav-active .card:focus .card-img-wrap {
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow:
+    0 0 0 3px var(--tv-focus-color),
+    0 0 0 6px var(--tv-focus-glow),
+    0 16px 36px rgba(0, 0, 0, 0.8);
+}
+
+.card:focus-visible .card-overlay,
+html.tv-nav-active .card:focus .card-overlay {
+  opacity: 1;
+}
+
+.continue-card:has(.card:focus-visible),
+html.tv-nav-active .continue-card:has(.card:focus) {
+  z-index: 25;
+}
+
+.continue-card .remove-continue:focus-visible,
+.episode-card:focus-visible,
+.recommend-card:focus-visible,
+.channel-card:focus-visible,
+.search-recent-item:focus-visible,
+.search-item-header:focus-visible,
+.search-play-btn:focus-visible,
+.search-more-btn:focus-visible,
+.genre-toggle:focus-visible,
+.genre-option:focus-visible,
+.row-tab:focus-visible,
+.view-all-link:focus-visible,
+.nav-link:focus-visible,
+.livetv-nav a:focus-visible,
+.action-btn:focus-visible,
+.btn:focus-visible,
+.btn-rate:focus-visible,
+.nav-circle-btn:focus-visible,
+.disclaimer-btn:focus-visible,
+.watch-edge:focus-visible,
+.watch-tool:focus-visible,
+.server-select:focus-visible,
+.livetv-icon-btn:focus-visible,
+.livetv-text-btn:focus-visible,
+.filter-group select:focus-visible,
+.season-select:focus-visible,
+#categoryFilter:focus-visible,
+.watch-auto-next:focus-within,
+.disclaimer-checkbox:focus-within,
+.livetv-search:focus-within,
+.livetv-category:focus-within,
+.episode-search-wrap:focus-within {
+  outline: 3px solid var(--tv-focus-color) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 5px var(--tv-focus-glow), 0 8px 24px rgba(0, 0, 0, 0.55) !important;
+}
+
+/* Remove inner input outline when parent wrapper shows the focus ring */
+#liveTvSearchInput:focus-visible,
+.episode-search:focus-visible,
+.watch-auto-next input:focus-visible,
+.disclaimer-checkbox input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Generous touch/remote target sizes for disclaimers and switches */
+.disclaimer-checkbox {
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.disclaimer-btn {
+  min-height: 44px;
+}
+
+/* Prevent duplicate browser/liquid-glass outline around focused select pills */
+.filter-group select.liquid-glass-bar:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Crisp dropdown focus background while preserving chevron SVG */
+.filter-group select.liquid-glass-bar:focus-visible {
+  background-color: rgba(45, 45, 52, 0.96);
+}
+
+.recommend-card:focus-visible,
+html.tv-nav-active .recommend-card:focus {
+  transform: scale(1.04);
+  border-radius: var(--radius);
+  position: relative;
+  z-index: 15;
+}
+
+.channel-card:focus-visible,
+html.tv-nav-active .channel-card:focus {
+  background: var(--guide-raised, #28282c);
+  position: relative;
+  z-index: 10;
+}
+
+.episode-card:focus-visible,
+html.tv-nav-active .episode-card:focus {
+  background: rgba(255, 255, 255, 0.12);
+  position: relative;
+  z-index: 10;
+}
+
+.search-recent-item {
+  width: 100%;
+  border: 1px solid transparent;
+  font-family: inherit;
+  text-align: left;
+}
+
+.search-recent-item:hover,
+.search-recent-item:focus-visible {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+.search-item-header {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius);
+  padding: 4px;
+  margin: -4px;
+}
+
+/* Search filter menu focus */
+.search-filter-option:focus-visible,
+.search-filter-option:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #fff !important;
+}
+
+/* Scroll margin for clean TV/keyboard scrolling */
+[id],
+.card,
+.channel-card,
+.episode-card,
+.recommend-card,
+.btn,
+.filter-group select {
+  scroll-margin-top: 100px;
+  scroll-margin-bottom: 48px;
+}
+
+/* ─── Android TV Low-Power GPU & Un-Zoomed 10-Foot Layout ─── */
+html.is-tv {
+  --glass-frost: none;
+  --glass-blur: 0px;
+  /* Keep root scale compact so TV browsers (often 960x540 or 1280x720 CSS px) never look zoomed in */
+  font-size: 14px;
+  --tv-safe-x: clamp(20px, 3vw, 48px);
+  --tv-safe-y: clamp(12px, 2vh, 28px);
+  --poster-w: clamp(135px, 11vw, 185px);
+  --landscape-w: clamp(240px, 20vw, 340px);
+}
+
+@media (min-width: 1440px) {
+  html.is-tv {
+    font-size: 15px;
+  }
+}
+
+@media (min-width: 1920px) {
+  html.is-tv {
+    font-size: 16px;
+  }
+}
+
+/* Keep welcome/disclaimer modal header + footer ALWAYS visible (no clipped buttons on 540p/720p TVs!) */
+.disclaimer-modal {
+  padding: max(12px, 2vh) max(12px, 2vw);
+}
+
+.disclaimer-content {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: min(560px, 94vw);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+
+dialog.disclaimer-modal[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100% - 24px));
+  max-width: min(560px, 94vw);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+
+.disclaimer-header,
+.disclaimer-footer {
+  flex: 0 0 auto;
+}
+
+.disclaimer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html.is-tv .disclaimer-header,
+html.is-tv .disclaimer-footer {
+  padding: 12px 18px;
+}
+
+html.is-tv .disclaimer-body {
+  padding: 12px 18px;
+  font-size: 0.9rem;
+}
+
+html.is-tv .disclaimer-notice {
+  font-size: 0.88rem;
+  line-height: 1.4;
+  margin-bottom: 8px;
+}
+
+html.is-tv .disclaimer-title {
+  font-size: 1.05rem;
+}
+
+html.is-tv .disclaimer-btn {
+  padding: 8px 20px;
+  font-size: 0.88rem;
+}
+
+@media (max-height: 600px) {
+  .disclaimer-header,
+  .disclaimer-footer {
+    padding: 10px 14px;
+  }
+
+  .disclaimer-body {
+    padding: 10px 14px;
+    font-size: 0.84rem;
+  }
+
+  .disclaimer-notice {
+    font-size: 0.84rem;
+    line-height: 1.38;
+    margin-bottom: 6px;
+  }
+}
+
+html.is-tv .topbar .topbar-inner,
+html.is-tv .liquid-glass,
+html.is-tv .liquid-glass-bar,
+html.is-tv .liquid-glass-circle,
+html.is-tv .liquid-glass-input,
+html.is-tv .btn-info,
+html.is-tv .btn-ghost,
+html.is-tv .search-overlay,
+html.is-tv .search-results,
+html.is-tv .disclaimer-backdrop,
+html.is-tv .row-arrow {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.is-tv .topbar {
+  top: 10px;
+}
+
+html.is-tv .topbar .topbar-inner {
+  background: rgba(16, 16, 20, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 6px 12px 6px 16px;
+  gap: 20px;
+}
+
+html.is-tv .nav-link {
+  padding: 6px 14px;
+  font-size: 0.9rem;
+}
+
+html.is-tv .search-overlay {
+  background: rgba(6, 6, 8, 0.94);
+  padding-top: max(20px, 4vh);
+}
+
+html.is-tv .search-results {
+  max-height: calc(100dvh - 170px);
+}
+
+html.is-tv .disclaimer-backdrop {
+  background: rgba(0, 0, 0, 0.92);
+}
+
+html.is-tv .btn-info,
+html.is-tv .btn-ghost,
+html.is-tv .liquid-glass-bar,
+html.is-tv .liquid-glass-circle,
+html.is-tv .liquid-glass-input {
+  background-color: rgba(34, 34, 40, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* Hide hover-only scroll arrows on TV where D-pad scrolls rails directly */
+html.is-tv .row-arrow {
+  display: none !important;
+}
+
+/* TV overscan safe zone & un-zoomed readable spacing so hero buttons + first row show immediately */
+html.is-tv .hero {
+  padding-inline: var(--tv-safe-x);
+  padding-top: 72px;
+  padding-bottom: clamp(44px, 7vh, 72px);
+  min-height: min(68vh, 520px);
+}
+
+html.is-tv #heroTitle {
+  font-size: clamp(1.7rem, 3.4vw, 2.75rem);
+  margin-bottom: 10px;
+}
+
+html.is-tv .hero-overview {
+  font-size: 0.92rem;
+  -webkit-line-clamp: 2;
+  margin-bottom: 18px;
+}
+
+html.is-tv .hero-actions .btn {
+  padding: 10px 22px;
+  font-size: 0.95rem;
+}
+
+html.is-tv .rows-section {
+  margin-top: -24px;
+  padding-bottom: 40px;
+}
+
+html.is-tv .rows {
+  gap: 28px;
+}
+
+html.is-tv .row,
+html.is-tv .rail-container {
+  padding-inline: var(--tv-safe-x);
+}
+
+html.is-tv .rail-container {
+  margin-inline: calc(var(--tv-safe-x) * -1);
+}
+
+html.is-tv .browse-header {
+  padding: 76px var(--tv-safe-x) 20px;
+}
+
+html.is-tv .browse-section {
+  padding: 0 var(--tv-safe-x) 48px;
+}
+
+html.is-tv .browse-grid {
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 16px;
+}
+
+html.is-tv .media-hero {
+  padding-inline: var(--tv-safe-x);
+  padding-top: 64px;
+  padding-bottom: clamp(28px, 5vh, 48px);
+  min-height: min(62vh, 460px);
+}
+
+html.is-tv .content-wrap {
+  padding-inline: var(--tv-safe-x);
+  padding-bottom: 40px;
+}
+
+html.is-tv .hero-nav {
+  padding-inline: var(--tv-safe-x);
+  padding-top: var(--tv-safe-y);
+}
+
+/* Watch player: overscan-safe inset on TV so player controls & overlay/ad close buttons are never cropped */
+html.is-tv .watch-main {
+  padding:
+    max(10px, 2vh, env(safe-area-inset-top))
+    max(16px, 2.5vw, env(safe-area-inset-right))
+    max(10px, 2vh, env(safe-area-inset-bottom))
+    max(16px, 2.5vw, env(safe-area-inset-left));
+}
+
+html.is-tv .watch-drawer {
+  max-height: calc(100dvh - 28px);
+  width: min(18.5rem, 42vw);
+}
+
+html.is-tv .watch-drawer-header,
+html.is-tv .watch-drawer-content {
+  padding-inline: 12px;
+}
+
+html.is-tv .watch-edge.is-idle:not(:focus-visible) .watch-edge-tab {
+  opacity: 0.45;
+}
+
+html.is-tv .watch-edge {
+  width: 48px;
+  height: 52px;
+}
+
+/* Make media.html hero backdrop crisp on TV without heavy YouTube background iframe */
+html.is-tv .hero-video-wrap {
+  display: none !important;
+}
+
+html.is-tv .media-hero.has-trailer .media-backdrop {
+  visibility: visible !important;
+}
+
+/* ─── Ultra-Wide / 1080p / 4K Responsive Scaling ─── */
+@media (min-width: 1440px) {
+  :root {
+    --poster-w: clamp(185px, 12vw, 240px);
+    --landscape-w: clamp(360px, 22vw, 460px);
+  }
+
+  .hero-content {
+    max-width: min(680px, 46vw);
+  }
+
+  .hero-overview {
+    font-size: 1.05rem;
+    max-width: 600px;
+  }
+
+  .row-title {
+    font-size: clamp(1.35rem, 1.4vw, 1.8rem);
+  }
+
+  .browse-grid {
+    max-width: min(92vw, 1880px);
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 28px;
+  }
+}
+
+@media (min-width: 2200px) {
+  :root {
+    --poster-w: 270px;
+    --landscape-w: 500px;
+  }
+
+  .rows,
+  .content-wrap,
+  .site-footer {
+    max-width: 2400px;
+  }
+
+  .browse-grid {
+    max-width: 2200px;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+
+  .livetv-frame {
+    width: min(100%, 116rem);
+  }
+}
+
+/* ─── Tablet & Medium Viewport Polish (641px – 1024px) ─── */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .browse-grid {
+    grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+    gap: 18px;
+  }
+
+  .actors-grid {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  }
+
+  .recommend-grid {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+}
+
+/* ─── Mobile Polish (<= 640px) ─── */
+@media (max-width: 640px) {
+  .browse-header {
+    padding: 84px 16px 24px;
+  }
+
+  .browse-title {
+    font-size: clamp(1.65rem, 6vw, 2.2rem);
+  }
+
+  .browse-subtitle {
+    font-size: 0.95rem;
+    margin-bottom: 18px;
+  }
+
+  .browse-filters {
+    gap: 8px;
+    width: 100%;
+  }
+
+  .filter-group {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+
+  .filter-group:last-child {
+    flex: 1 1 100%;
+  }
+
+  .filter-group select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    font-size: 0.9rem;
+  }
+
+  .browse-section {
+    padding: 0 16px 104px;
+  }
+
+  .browse-grid {
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 12px;
+  }
+
+  .row-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .row-title-group {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .genre-picker {
+    margin-left: 0;
+  }
+
+  .row-tabs {
+    gap: 16px;
+  }
+
+  .hero-actions {
+    flex-wrap: wrap;
+  }
+
+  .search-overlay {
+    padding-top: max(16px, env(safe-area-inset-top));
+  }
+
+  .search-container {
+    margin: 0 12px;
+    gap: 10px;
+  }
+
+  .search-results {
+    max-height: 68dvh;
+  }
+
+  .card-info-title {
+    font-size: 0.8rem;
+  }
+
+  .card-info-meta {
+    font-size: 0.7rem;
+  }
+}
+
+/* ─── Extra-Small Phones (<= 360px) ─── */
+@media (max-width: 360px) {
+  .browse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .hero-actions .btn {
+    padding: 9px 16px;
+    font-size: 0.85rem;
+  }
+}
+
+/* ─── Short Landscape Viewports (Phones in landscape / small 720p windows) ─── */
+@media (max-height: 520px) and (orientation: landscape) {
+  .hero {
+    min-height: 88vh;
+    padding-bottom: 56px;
+  }
+
+  .rows-section {
+    margin-top: -28px;
+  }
+
+  .media-hero {
+    min-height: 85vh;
+    padding-bottom: 32px;
+  }
+}
+
+/* ─── Watch Page TV Control Hint ─── */
+.watch-tv-hint {
+  margin-top: 8px;
+  color: #9e9ea6;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html:not(.is-tv) .watch-tv-hint {
+    display: none;
+  }
+}

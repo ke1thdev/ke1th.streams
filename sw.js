@@ -1,5 +1,5 @@
-const APP_VERSION = '3.4.4';
-const ASSET_REVISION = 'beavis1';
+const APP_VERSION = '3.5.0';
+const ASSET_REVISION = 'tv4';
 const CACHE_NAME = `ke1th-streams-v${APP_VERSION}-${ASSET_REVISION}-${self.registration.scope}`;
 const APP_SHELL = [
   './',
@@ -20,6 +20,7 @@ const APP_SHELL = [
   './assets/css/media.css',
   './assets/css/liquid-glass.css',
   './assets/css/landscape.css',
+  './assets/css/tv.css',
   './assets/js/config.js',
   './assets/js/image-manifest.js',
   './assets/js/images.js',
@@ -35,6 +36,7 @@ const APP_SHELL = [
   './assets/js/search.js',
   './assets/js/liquid-glass.js',
   './assets/js/landscape.js',
+  './assets/js/tv-nav.js',
   './assets/vendor/mobile-dock.min.js',
   './assets/vendor/shaka/controls.css',
   './assets/vendor/shaka/shaka-player.ui.js',

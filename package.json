@@ -1,6 +1,6 @@
 {
   "name": "streammovies",
-  "version": "3.4.4",
+  "version": "3.5.0",
   "private": true,
   "scripts": {
     "test": "node --test tests/images.test.cjs tests/image-cache.test.cjs tests/live-recovery.test.cjs tests/live-source.test.cjs",

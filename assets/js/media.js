@@ -4,7 +4,9 @@
   const config = window.TMDB_CONFIG || {};
   const TMDB_IMG = path => window.SiteImages.tmdb(path, 'w500');
   const TMDB_BACKDROP = path => window.SiteImages.tmdb(path, 'w1280');
-  const useBackgroundTrailer = !matchMedia("(prefers-reduced-motion: reduce)").matches &&
+  const useBackgroundTrailer = !window.IS_TV_DEVICE &&
+    !document.documentElement.classList.contains('is-tv') &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches &&
     (/Chrom(?:e|ium)\//.test(navigator.userAgent) || !matchMedia("(pointer: coarse)").matches);
   const FALLBACK_POSTER = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 450"><rect width="300" height="450" fill="#1a1a1a"/><text x="50%" y="50%" fill="#555" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="14">No Image</text></svg>`
@@ -138,8 +140,17 @@
   }
 
   function bindEvents() {
-    // Back button
+    // Back button: return to previous same-origin page (Browse/Home/Search) when available
     els.backBtn.addEventListener("click", () => {
+      if (document.referrer) {
+        try {
+          const ref = new URL(document.referrer);
+          if (ref.origin === window.location.origin && window.history.length > 1) {
+            window.history.back();
+            return;
+          }
+        } catch {}
+      }
       const base = window.APP_CONFIG?.HOME_URL || "/";
       window.location.href = base;
     });

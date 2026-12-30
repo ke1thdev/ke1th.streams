@@ -734,6 +734,7 @@
     } else {
       modal.setAttribute('open', '');
     }
+    requestAnimationFrame(() => okBtn.focus({ preventScroll: true }));
 
     okBtn.addEventListener('click', function() {
       if (dontShow.checked) {

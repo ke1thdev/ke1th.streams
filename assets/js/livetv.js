@@ -294,8 +294,12 @@
     }, { rootMargin: '150px' })
     : null;
 
+  let searchFilterTimer;
   categoryFilter.addEventListener('change', filterChannels);
-  searchInput.addEventListener('input', filterChannels);
+  searchInput.addEventListener('input', () => {
+    clearTimeout(searchFilterTimer);
+    searchFilterTimer = setTimeout(filterChannels, 150);
+  });
   moreChannels.addEventListener('click', event => {
     const firstNewIndex = visibleCount;
     renderBatch();

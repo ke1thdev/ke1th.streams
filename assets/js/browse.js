@@ -79,10 +79,11 @@
     if (els.typeFilter) els.typeFilter.value = state.type;
     if (els.providerFilter) els.providerFilter.value = state.provider;
 
-    await updateGenreOptions();
-    if (els.genreFilter) els.genreFilter.value = state.genre;
-
-    updateHeader();
+    // Load genres and catalog grid in parallel so the movie list renders immediately
+    const genresPromise = updateGenreOptions().then(() => {
+      if (els.genreFilter) els.genreFilter.value = state.genre;
+      updateHeader();
+    });
 
     // Fix active nav states for anime
     if (state.type === 'anime') {
@@ -96,7 +97,8 @@
       });
     }
 
-    await loadInitialData();
+    updateHeader();
+    await Promise.all([loadInitialData(), genresPromise]);
   }
 
   function bindEvents() {
@@ -121,10 +123,9 @@
         if (card) {
           const id = Number(card.dataset.id);
           const type = card.dataset.type;
-          const isAnime = card.dataset.anime 
-          const isAnimebool = card.dataset.anime === "1";
+          const isAnimeBool = card.dataset.anime === "1";
           
-          if (isAnimebool) {
+          if (isAnimeBool) {
               handleAnimeClick(card);
           } else if (id && type) {
             const base = window.APP_CONFIG && window.APP_CONFIG.APP_BASE ? window.APP_CONFIG.APP_BASE : "";
@@ -132,7 +133,36 @@
           }
         }
       });
+
+      // Trigger infinite scroll when D-pad / keyboard focus approaches the end of the grid
+      els.browseGrid.addEventListener("focusin", (e) => {
+        const card = e.target.closest(".card");
+        if (!card || state.isLoading || !state.hasMore) return;
+        const cards = els.browseGrid.querySelectorAll(".card");
+        if (cards.length > 0 && card === cards[cards.length - 1] || card === cards[Math.max(0, cards.length - 6)]) {
+          if (state.page < state.totalPages) {
+            state.page++;
+            fetchAndRenderData();
+          }
+        }
+      });
     }
+
+    window.addEventListener("popstate", () => {
+      const params = new URLSearchParams(window.location.search);
+      state.type = params.get("type") || "movie";
+      state.genre = params.get("genre") || "all";
+      state.provider = params.get("provider") || "all";
+      state.sort = params.get("sort") || "popularity.desc";
+      state.time = params.get("time") || "week";
+      if (els.typeFilter) els.typeFilter.value = state.type;
+      if (els.providerFilter) els.providerFilter.value = state.provider;
+      updateGenreOptions().then(() => {
+        if (els.genreFilter) els.genreFilter.value = state.genre;
+        updateHeader();
+      });
+      loadInitialData();
+    });
 
     if (els.typeFilter) {
       els.typeFilter.addEventListener("change", async (e) => {
@@ -352,7 +382,9 @@
 
           if (state.type === "anime") {
               endpointType = "tv";
-              params.with_genres = params.with_genres ? params.with_genres + ",16" : 16;
+              const genreParts = params.with_genres ? String(params.with_genres).split(",").map(s => s.trim()).filter(Boolean) : [];
+              if (!genreParts.includes("16")) genreParts.push("16");
+              params.with_genres = genreParts.join(",");
               params.with_original_language = "ja";
           } else if (state.type === "kdrama") {
               endpointType = "tv";
@@ -375,15 +407,21 @@
 
       if (results.length === 0) {
         state.hasMore = false;
+        if (state.page === 1 && els.browseGrid) {
+          els.browseGrid.innerHTML = '<p class="end-message" style="grid-column: 1 / -1;">No titles found for these filters.</p>';
+        }
         if (els.endMessage) els.endMessage.classList.remove("hidden");
       } else {
         if (state.page === 1 && els.browseGrid) els.browseGrid.innerHTML = ""; // Clear initial skeletons
-        results.forEach(item => {
+        const frag = document.createDocumentFragment();
+        const isFirstPage = state.page === 1;
+        results.forEach((item, idx) => {
           const type = (state.type === "anime" || state.type === "kdrama") ? (item.media_type || "tv") : (item.media_type || state.type);
           item.mediaType = type;
           if (state.type === "anime") item.isAnime = true;
-          if (els.browseGrid) els.browseGrid.appendChild(buildCard(item));
+          frag.appendChild(buildCard(item, isFirstPage ? idx : -1));
         });
+        if (els.browseGrid) els.browseGrid.appendChild(frag);
       }
     } catch (err) {
       console.error(err);
@@ -394,7 +432,7 @@
     }
   }
 
-  function buildCard(item) {
+  function buildCard(item, eagerIdx = -1) {
     const title = item.title || item.name || "Untitled";
     const type = item.mediaType;
     const isAnime = item.isAnime === true;
@@ -404,6 +442,8 @@
     const year = (item.release_date || item.first_air_date || "").slice(0, 4);
     const rating = Number(item.vote_average || 0).toFixed(1);
     const typeLabel = isAnime ? "Anime" : (type === "tv" ? "TV" : "Movie");
+    const loadingAttr = eagerIdx >= 0 && eagerIdx < 8 ? 'eager' : 'lazy';
+    const priorityAttr = eagerIdx >= 0 && eagerIdx < 4 ? 'fetchpriority="high"' : '';
 
     const card = document.createElement("button");
     card.className = "card card-poster";
@@ -418,7 +458,7 @@
 
     card.innerHTML = `
       <div class="card-img-wrap">
-        <img ${artworkAttrs} class="card-image" src="${src}" alt="${esc(title)}" loading="lazy" decoding="async" />
+        <img ${artworkAttrs} class="card-image" src="${src}" alt="${esc(title)}" loading="${loadingAttr}" ${priorityAttr} decoding="async" />
         <div class="card-overlay">
           <div class="card-overlay-content">
             <span class="card-overlay-title">${esc(title)}</span>

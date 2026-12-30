@@ -46,12 +46,12 @@
   background-position: right 12px center;
   background-size: 16px;
   padding-right: 40px;
-  transition: all 0.2sease;
+  transition: all 0.2s ease;
 }
 
 .filter-group select:hover, .filter-group select:focus {
   border-color: rgba(255, 255, 255, 0.3);
-  background: rgba(50, 50, 50, 0.9);
+  background-color: rgba(50, 50, 50, 0.9);
 }
 
 .browse-section {

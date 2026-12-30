@@ -2,8 +2,10 @@
 (() => {
   'use strict';
 
+  const isTV = /Android.*TV|AFT[A-Z]|BRAVIA|GoogleTV|SMART-TV|SmartTV|Tizen|Web0S|Shield|MIBOX|Chromecast|CrKey|AppleTV|Roku|HbbTV|NetCast/i.test(navigator.userAgent);
+  const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const chromium = /Chrome\/\d+/.test(navigator.userAgent) && /AppleWebKit/.test(navigator.userAgent);
-  if (!chromium || !CSS.supports('backdrop-filter', 'url(#lens)') || !window.ResizeObserver) return;
+  if (isTV || reducedMotion || !chromium || !CSS.supports('backdrop-filter', 'url(#lens)') || !window.ResizeObserver) return;
 
   const targets = '.glass-container, .topbar-inner, .liquid-glass-input, .liquid-glass-bar, .liquid-glass-circle, .liquid-glass';
   const desktop = matchMedia('(min-width: 981px)');
